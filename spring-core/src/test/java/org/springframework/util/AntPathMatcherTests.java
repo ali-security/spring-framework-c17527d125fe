@@ -16,6 +16,7 @@
 
 package org.springframework.util;
 
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
@@ -27,6 +28,8 @@ import org.junit.jupiter.api.Test;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;
+import static org.assertj.core.api.Assertions.assertThatIllegalStateException;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 
 /**
  * Tests for {@link AntPathMatcher}.
@@ -727,5 +730,44 @@ class AntPathMatcherTests {
 		assertThat(pathMatcher.match("/*/foo", "/en/foo/")).isFalse();
 		assertThat(pathMatcher.match("/**/foo", "/en/foo")).isTrue();
 		assertThat(pathMatcher.match("/**/foo", "/en/foo/")).isFalse();
+	}
+
+	@Test
+	void matchWithExcessiveBacktrackingOnWildcards() {
+		String pattern = "*a*a*a*a*a*a*a*a*a*a*b";
+		String path = "a".repeat(200);
+		assertTimeoutPreemptively(Duration.ofSeconds(10), () ->
+				assertThatIllegalStateException()
+						.isThrownBy(() -> pathMatcher.match(pattern, path))
+						.withMessageContaining("Too many character access attempts"));
+	}
+
+	@Test
+	void matchStartWithExcessiveBacktrackingOnUriTemplateRegex() {
+		String pattern = "/{name:.*a.*a.*a.*a.*a.*a.*a.*a.*a.*a.*b}/**";
+		String path = "/" + "a".repeat(200) + "/foo";
+		assertTimeoutPreemptively(Duration.ofSeconds(10), () ->
+				assertThatIllegalStateException()
+						.isThrownBy(() -> pathMatcher.matchStart(pattern, path))
+						.withMessageContaining("Too many character access attempts"));
+	}
+
+	@Test
+	void extractUriTemplateVariablesWithExcessiveBacktracking() {
+		String pattern = "/{name:.*a.*a.*a.*a.*a.*a.*a.*a.*a.*a.*b}";
+		String path = "/" + "a".repeat(200);
+		assertTimeoutPreemptively(Duration.ofSeconds(10), () ->
+				assertThatIllegalStateException()
+						.isThrownBy(() -> pathMatcher.extractUriTemplateVariables(pattern, path))
+						.withMessageContaining("Too many character access attempts"));
+	}
+
+	@Test
+	void matchWithLongPathWithinAttemptsLimit() {
+		String name = "a".repeat(100_000);
+		assertThat(pathMatcher.match("/**/*.html", "/foo/" + name + ".html")).isTrue();
+		assertThat(pathMatcher.match("/**/*.html", "/foo/" + name + ".htm")).isFalse();
+		assertThat(pathMatcher.extractUriTemplateVariables("/hotels/{hotel}", "/hotels/" + name))
+				.containsExactly(Map.entry("hotel", name));
 	}
 }
